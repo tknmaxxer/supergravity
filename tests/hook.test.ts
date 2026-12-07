@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const hook = resolve(import.meta.dir, "../plugin/hooks/superkit.ts");
-const dir = mkdtempSync(join(tmpdir(), "agy-superkit-"));
+const dir = mkdtempSync(join(tmpdir(), "supergravity-"));
 const transcript = join(dir, "transcript.jsonl");
 const pluginRoot = join(dir, "plugin");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

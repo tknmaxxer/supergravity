@@ -1,62 +1,165 @@
-# agy-superkit
+<div align="center">
 
-An [Antigravity CLI](https://antigravity.google/docs) plugin that brings omp-superkit's Gemini Argon preset, SUPER mode, Superstack routing and Eval code mode to `agy`. It uses only documented extension points: a plugin with an agent, skills, lifecycle hooks and a local MCP server.
+# supergravity
 
-## Install
+**omp-superkit's way of working, inside the Antigravity CLI.**
 
-Requires Bun and a local omp-superkit checkout (default `~/.omp/agent/extensions/omp-superkit`).
+A plugin for [`agy`](https://antigravity.google/docs) that adds the Gemini Argon preset, SUPER mode, Superstack routing and an Eval code mode.<br>
+It is built only on agy's documented extension points.
+
+![agy plugin](https://img.shields.io/badge/agy-plugin-4285F4)
+![tested on agy 1.5.25](https://img.shields.io/badge/tested%20on-agy%201.5.25-34A853)
+![Bun](https://img.shields.io/badge/runtime-Bun%201.4-000000?logo=bun&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-stdio-6E56CF)
+
+[Quick start](#quick-start) · [Commands](#commands) · [Eval code mode](#eval-code-mode) · [How it works](#how-it-works) · [Safety](#safety-and-permissions)
+
+</div>
+
+---
+
+## Highlights
+
+- **A different main agent.** `agy --agent superkit` runs the omp-superkit Gemini Argon preset in place of agy's default identity. The preset is generated from omp-superkit's own prompt builder, then tuned for agy.
+- **SUPER mode.** `/super <task>` records an objective and keeps the agent working across stops. It ends only on `SUPER: done`, `blocked` or `waiting`.
+- **Superstack.** `superstack` routes a request through a catalog of 57 playbooks and principles. Most of them are adapted from pstack. The agent loads them on demand, so they stay out of the prompt.
+- **Eval code mode.** A local MCP server runs JavaScript with a read-only bridge. One call can search, read and process many files in parallel.
+- **Safe for your account.** It uses plugins, hooks, settings and a local MCP server only. It makes no language-server RPC calls, does not reuse OAuth tokens and runs no proxies.
+
+## Quick start
+
+Requirements: the Antigravity CLI (`agy`), [Bun](https://bun.sh) 1.4+, and [ripgrep](https://github.com/BurntSushi/ripgrep) for Eval's `glob` and `grep`.
 
 ```bash
-mise run sync      # generate plugin/agents/superkit.md and plugin/library/ from omp-superkit
-mise run install   # link plugin/ to ~/.gemini/config/plugins/superkit and add two allow rules
+git clone https://github.com/tknmaxxer/supergravity.git
+cd supergravity
+bun scripts/install.ts        # or: mise run install
 agy --agent superkit
 ```
 
-`install` adds two rules to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`:
+`install` links `plugin/` into `~/.gemini/config/plugins/superkit` and adds two allow rules. See [Safety and permissions](#safety-and-permissions) for what they grant. Run it again after moving the repository.
 
-- `read_file(<this repo>/plugin)`: the agent reads its skills and library from that directory, which is outside your workspace. Without the rule every read asks for approval unless agy runs in `auto` mode.
-- `mcp(superkit_eval/eval)`: Eval runs without a prompt. Its bridge only reads, and only what agy itself reads without asking.
+## Commands
 
-Remove both rules and the `~/.gemini/config/plugins/superkit` link to uninstall.
+| Type this | What happens |
+| --- | --- |
+| `/super <task>` or `super <task>` | Starts SUPER mode with `<task>` as the objective for this conversation |
+| `/stop-continuation` | Pauses automatic continuation and keeps the objective |
+| `/resume-continuation` | Resumes automatic continuation |
+| `/superstack [task]` or `superstack <task>` | Turns Superstack on for the rest of the conversation |
+| `/superstack off` | Turns Superstack off and leaves SUPER unchanged |
+| `superstack` anywhere else in a message | Turns Superstack on for that request only (ignored inside backticks or quotes) |
+
+While SUPER is active, each final reply ends with one status line. A reply that lacks one is treated as unfinished, and the plugin continues the turn, up to 3 times per user message.
+
+```text
+SUPER: done
+SUPER: blocked - <what would unblock it>
+SUPER: waiting
+```
 
 ## Eval code mode
 
-The plugin's MCP server `superkit_eval` exposes one tool, `eval`: JavaScript in a Bun `vm` context that keeps top-level state per conversation. The bridge is read-only:
+The `superkit_eval` MCP server exposes one tool, `eval`. It runs JavaScript in a kernel that keeps its state for the conversation. The agent reaches it through agy's `call_mcp_tool`.
 
-| Call | Returns |
+```js
+// one call: two searches and a listing, run in parallel
+const [hits, files] = await Promise.all([
+  tool.grep({ pattern: "TODO|FIXME", path: "src" }),
+  tool.glob({ pattern: "**/*.test.ts" }),
+]);
+return { todos: hits.length, tests: files.length };
+```
+
+| Bridge call | Returns |
 | --- | --- |
-| `await tool.read({path, offset?, limit?})` | File text, or entries for a directory |
-| `await tool.ls({path?})` | Entries; directories end with `/` |
-| `await tool.glob({pattern, path?})` | Sorted relative paths, `.gitignore` respected (ripgrep) |
-| `await tool.grep({pattern, path?, glob?, ignoreCase?, limit?})` | `[{path, line, text}]` (ripgrep) |
+| `tool.read({path, offset?, limit?})` | File text, or entries for a directory |
+| `tool.ls({path?})` | Entries; directories end with `/` |
+| `tool.glob({pattern, path?})` | Sorted relative paths, respecting `.gitignore` |
+| `tool.grep({pattern, path?, glob?, ignoreCase?, limit?})` | `[{ path, line, text }]` |
 | `print(...)`, `console.log(...)` | Output |
 
-Reads are limited to the workspace roots agy reports, this plugin, and `read_file`/`write_file` allow rules; `read_file` deny and ask rules win. Writes, edits, shell, network, questions and subagents stay on agy's native tools, so agy's permission engine still governs every side effect. The `vm` context hides `process`, `Bun`, `require` and `fetch`, but it is not a security boundary.
+The bridge only reads. File writes, edits, shell commands, web access, questions and subagents stay on agy's native tools, so agy's permission engine still decides every side effect.
 
-## Use
+## How it works
 
-| Input | Effect |
+```mermaid
+flowchart TD
+  U([You]) -->|prompt| PI[PreInvocation hook<br/>SUPER / Superstack state]
+  PI --> AG[superkit agent<br/>Argon preset + agy rules]
+  AG -->|read · search · process| EV[superkit_eval MCP<br/>read-only JS kernel]
+  AG -->|write · edit · shell| NT[agy native tools<br/>permission engine]
+  AG --> ST[Stop hook]
+  ST -->|SUPER turn unfinished| AG
+  ST -->|status line or cap reached| U
+```
+
+| omp-superkit | supergravity |
 | --- | --- |
-| `/super <task>` or `super <task>` | SUPER mode: records the objective and keeps working until the reply ends with `SUPER: done`, `SUPER: blocked - …` or `SUPER: waiting` |
-| `/stop-continuation`, `/resume-continuation` | Pause or resume automatic SUPER continuation; the objective is kept |
-| `/superstack [task]` or `superstack <task>` | Superstack for the rest of the conversation: route requests through the pstack playbooks |
-| `/superstack off` | Turn Superstack off; SUPER is unchanged |
-| `superstack` anywhere else in a message | Superstack for that request only (not inside backticks or single quotes) |
+| Model preset replaces OMP's base role | `agents/superkit.md` (`mainAgent: true`) replaces agy's identity block. agy still appends its guidelines, skills and rules |
+| Host-specific prompt tuning | `source/host.md` narrows agy's "ask when unsure" rule and scopes access-control stops. It also restores the terminal rules that custom agents drop and maps OMP tool names to agy's |
+| Native goal and continuation | `hooks/superkit.ts`: `PreInvocation` records the objective per conversation; `Stop` continues unfinished turns |
+| Unadvertised bundled skills | `library/`, which Superstack reads on demand. Only `super`, `superstack` and `moonshot` are agy skills |
+| OMP's Eval tool | `mcp/eval.ts`, since agy has no Eval of its own |
 
-Automatic continuation is capped at 3 per user turn.
+## Safety and permissions
 
-## How it maps to omp-superkit
+`install` adds exactly two rules to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`:
 
-| omp-superkit | Here |
+| Rule | Why |
 | --- | --- |
-| Model preset replaces OMP's base role | `agents/superkit.md` (`mainAgent: true`) replaces agy's identity block; agy still appends its own guidelines, communication style, skills and rules |
-| Host-specific prompt tuning | `source/host.md`: narrows agy's "ask when unsure" rule, scopes access-control stops, restores the terminal rules agy drops for custom agents, maps OMP tool names to agy tools |
-| Native goal + continuation | `hooks/superkit.ts`: `PreInvocation` records the objective per conversation; `Stop` continues an unfinished turn |
-| Unadvertised bundled skills | `library/`: read on demand by Superstack; only `super`, `superstack` and `moonshot` are agy skills |
-| Code mode over OMP's Eval | `mcp/eval.ts`: the Eval tool itself, since agy has none; guidance in `source/host.md` |
+| `read_file(<repo>/plugin)` | The agent reads its skills and library from this directory, which is outside your workspace. Without the rule, every read asks for approval unless agy runs in `auto` mode |
+| `mcp(superkit_eval/eval)` | Eval runs without a prompt. Its bridge reads only what agy itself reads without asking |
 
-## Not in this version
+- **Read scope.** Eval reads the workspace roots agy reports, this plugin, and paths covered by your `read_file` or `write_file` allow rules. Your `read_file` deny and ask rules always win.
+- **Not a sandbox.** The kernel hides `process`, `Bun`, `require` and `fetch`, but a Bun `vm` context is not a security boundary.
+- **Bounded continuation.** At most 3 automatic continuations per user message. Cancelled, failed or busy turns are never continued.
+- **Uninstall.** Remove the two rules and the `~/.gemini/config/plugins/superkit` link.
 
-- Python Eval, and a bridge to agy's write-class tools (an MCP server cannot call them).
-- Durable workflows: `/super-plan`, `/super-run`, `/super-loop`, `/super-graph`, `/super-research`.
+<details>
+<summary><b>agy behaviors this plugin relies on or works around</b> (observed in 1.5.25)</summary>
+
+- `continuationActive` stays `false` across hook-forced continuations, so the plugin counts continuations itself.
+- A `PreToolUse` hook that returns `{}` denies the tool call, so this plugin registers none.
+- An agent definition may not list `call_mcp_tool`, `list_resources`, `read_resource` or `swarm`. agy attaches them by itself.
+- Plugin MCP servers start in the plugin directory and are named `<plugin>_<server>`. agy answers `roots/list` with the workspace and sends the conversation ID in `tools/call` metadata. It does not expand `$VARS` in `mcp_config.json`.
+
+</details>
+
+## Project layout
+
+```text
+plugin/                  the agy plugin
+├── agents/superkit.md   main agent (generated)
+├── hooks.json           PreInvocation + Stop
+├── hooks/               core.ts (pure state logic), superkit.ts (hook entry)
+├── mcp/                 eval.ts (MCP stdio server), kernel.ts (vm kernel, bridge, read policy)
+├── skills/              super, superstack, moonshot
+└── library/             omp-superkit skills, read on demand (generated)
+source/host.md           agy-specific preset section
+scripts/                 sync.ts (generator), install.ts (link + allow rules)
+tests/                   bun tests for hooks, kernel and the MCP server
+```
+
+## Development
+
+```bash
+mise run test   # bun test
+mise run sync   # regenerate agents/superkit.md and library/ from an omp-superkit checkout
+```
+
+`sync` reads omp-superkit from `~/.omp/agent/extensions/omp-superkit` by default. To use another checkout, pass its path as the first argument or set `SUPERKIT_DIR`. Change `source/host.md` or upstream omp-superkit, never the generated files.
+
+## Not yet
+
+- Python Eval, and a write-capable bridge. An MCP server cannot call agy's tools, so writes stay native.
+- The durable workflows: `/super-plan`, `/super-run`, `/super-loop`, `/super-graph`, `/super-research`.
 - Skills that need OMP-only surfaces: `browser`, `frontend`, `visual-qa`, `recall`, `recap-*`, `reflection`.
+
+## Credits
+
+- [omp-superkit](https://github.com/dbc-hbin/omp-superkit): presets, SUPER workflows and the skill library this port is generated from.
+- The Gemini Argon preset adapts [Senpi](https://github.com/code-yeongyu/senpi) (MIT) and workflow guidance from [oh-my-openagent](https://github.com/code-yeongyu/oh-my-openagent).
+- Superstack and many library skills adapt [pstack](https://github.com/backnotprop/pstack) by Lauren Tan (MIT). Per-skill `LICENSE.md` and `ATTRIBUTION.md` files are kept in `plugin/library/`.
+
+This repository does not include a license of its own yet.

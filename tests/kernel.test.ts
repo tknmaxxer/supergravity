@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Kernel, ReadPolicy } from "../plugin/mcp/kernel";
 
-const dir = mkdtempSync(join(tmpdir(), "agy-superkit-kernel-"));
+const dir = mkdtempSync(join(tmpdir(), "supergravity-kernel-"));
 const workspace = join(dir, "workspace");
 const plugin = join(dir, "plugin");
 const granted = join(dir, "granted");

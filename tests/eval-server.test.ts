@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const dir = mkdtempSync(join(tmpdir(), "agy-superkit-server-"));
+const dir = mkdtempSync(join(tmpdir(), "supergravity-server-"));
 const workspace = join(dir, "workspace");
 mkdirSync(workspace);
 writeFileSync(join(workspace, "hello.txt"), "hello from the workspace\n");

@@ -1,4 +1,4 @@
-# agy-superkit
+# supergravity
 
 Port of omp-superkit's SUPER/Superstack workflows and Gemini Argon preset to an Antigravity CLI (`agy`) plugin.
 

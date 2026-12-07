@@ -24,7 +24,7 @@ interface TranscriptStep {
 }
 
 const pluginRoot = resolve(process.env.PLUGIN_ROOT ?? join(import.meta.dir, ".."));
-const dataDir = process.env.PLUGIN_DATA ?? join(homedir(), ".local/state/agy-superkit");
+const dataDir = process.env.PLUGIN_DATA ?? join(homedir(), ".local/state/supergravity");
 
 function readTranscript(path: string | undefined): TranscriptStep[] {
   if (!path || !existsSync(path)) return [];
