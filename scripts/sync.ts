@@ -26,24 +26,38 @@ const EXCLUDED: Record<string, true> = Object.fromEntries([
 // Skills exposed to agy as real skills (advertised and slash-invocable); the rest stay in the library.
 const EXPOSED = ["superstack", "moonshot"] as const;
 
-// One main agent per model family agy offers (`agy models`, 1.5.25), each with the omp-superkit preset
-// that superkit's own routing picks for that model. agy agents cannot pin a model (frontmatter `model`
-// accepts only tiers such as `inherit`), so the user pairs the agent with `--model`.
+// One main agent per model agy offers (`agy models`, 1.5.25). `model` is the ID superkit's own routing
+// resolves to a preset (all Gemini models share gemini-4-argon); `tuning` names a supergravity file in
+// source/models/ that adds model-specific guidance on top. agy agents cannot pin a model (frontmatter
+// `model` accepts only tiers such as `inherit`), so the user pairs the agent with `--model`.
 export const AGENTS = [
-  { name: "superkit", preset: "gemini-4-argon", models: "Gemini models (Neon, Carbon, Hydrogen, Orchestrator)" },
-  { name: "superkit-opus", preset: "claude-opus-5-5", models: "Claude Opus 5.5" },
-  { name: "superkit-sonnet", preset: "claude-sonnet-5-5", models: "Claude Sonnet 5.5" },
+  { name: "superkit", model: "gemini-4-neon", label: "Gemini 4 Neon" },
+  { name: "superkit-carbon", model: "gemini-4-carbon", label: "Gemini 4 Carbon", tuning: "gemini-4-carbon" },
+  { name: "superkit-hydrogen", model: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", tuning: "gemini-4-hydrogen" },
+  { name: "superkit-orchestrator", model: "gemini-pro-orchestrator", label: "Orchestrator (Neon, Carbon or Argon planner)", tuning: "orchestrator" },
+  { name: "superkit-opus", model: "claude-opus-5-5", label: "Claude Opus 5.5" },
+  { name: "superkit-sonnet", model: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
 ] as const;
 
-interface Catalog {
-  readonly buildPreset: (name: string, options: object) => { readonly prompt: string } | undefined;
+// superkit selects rules by the host's tool names. agy offers the same capabilities as OMP's `ask`,
+// `todo` and `task` under other names, so render with OMP's names and then rename them in the text,
+// the way superkit itself renames upstream tool names for OMP.
+const OMP_EQUIVALENTS: Record<string, string> = { ask: "ask_question", todo: "update_steps", task: "invoke_subagent" };
+
+interface Presets {
+  readonly renderPreset: (model: { id: string }, options: { surface: "terminal"; toolNames: string[]; subagent: boolean }) => { readonly name: string; readonly prompt: string } | undefined;
 }
 
-function renderPreset(catalog: Catalog, name: string, host: string): string {
-  // Same entry point superkit uses at run time, so per-model shared-section settings apply.
-  const preset = catalog.buildPreset(name, { selectedTools: [...AGY_TOOLS], surface: "terminal", subagent: false });
-  if (!preset) throw new Error(`omp-superkit has no preset named ${name}`);
-  return `${preset.prompt.trim()}\n\n${host}\n`;
+function renderAgent(presets: Presets, model: string, tuning: string, host: string): { preset: string; body: string } {
+  const toolNames = [...AGY_TOOLS, ...Object.keys(OMP_EQUIVALENTS)];
+  const rendered = presets.renderPreset({ id: model }, { surface: "terminal", toolNames, subagent: false });
+  if (!rendered) throw new Error(`omp-superkit has no preset for ${model}`);
+  let prompt = rendered.prompt
+    .replace("## OMP todo updates", "## Step updates")
+    .replaceAll("emit todo in the same response", "emit update_steps in the same response")
+    .replaceAll("task's advertised", "invoke_subagent's advertised");
+  for (const [omp, agy] of Object.entries(OMP_EQUIVALENTS)) prompt = prompt.replaceAll(`\`${omp}\``, `\`${agy}\``);
+  return { preset: rendered.name, body: [prompt.trim(), tuning.trim(), host].filter(Boolean).join("\n\n") + "\n" };
 }
 
 function frontmatter(fields: Record<string, string>): string {
@@ -51,24 +65,27 @@ function frontmatter(fields: Record<string, string>): string {
 }
 
 async function main(): Promise<void> {
-  const catalogPath = join(superkit, "prompts/models/catalog.js");
-  if (!existsSync(catalogPath)) throw new Error(`omp-superkit not found at ${superkit}`);
+  const presetsPath = join(superkit, "src/request/presets.ts");
+  if (!existsSync(presetsPath)) throw new Error(`omp-superkit not found at ${superkit}`);
   const version: string = JSON.parse(readFileSync(join(superkit, "package.json"), "utf8")).version;
   // The superkit checkout is chosen at run time, so its module path cannot be a static import.
-  const catalog: Catalog = await import(catalogPath);
-  const host = readFileSync(join(source, "host.md"), "utf8").trim();
+  const presets: Presets = await import(presetsPath);
+  // Shared blocks, in the order superkit assembles them: agy host rules, then superkit's environment blocks.
+  const host = ["host.md", "environment.md"].map(file => readFileSync(join(source, file), "utf8").trim()).join("\n\n");
 
   const agents = join(plugin, "agents");
   rmSync(agents, { recursive: true, force: true });
   mkdirSync(agents, { recursive: true });
   for (const agent of AGENTS) {
+    const tuning = "tuning" in agent ? readFileSync(join(source, "models", `${agent.tuning}.md`), "utf8") : "";
+    const { preset, body } = renderAgent(presets, agent.model, tuning, host);
     writeFileSync(join(agents, `${agent.name}.md`), frontmatter({
       name: agent.name,
-      description: JSON.stringify(`Main agent for ${agent.models}: omp-superkit ${version} preset ${agent.preset}, adapted to the Antigravity CLI.`),
+      description: JSON.stringify(`Main agent for ${agent.label}: omp-superkit ${version} preset ${preset}${"tuning" in agent ? " with supergravity model tuning" : ""}, adapted to the Antigravity CLI.`),
       mainAgent: "true",
       subagent: "false",
       tools: `[${AGY_TOOLS.join(", ")}]`,
-    }) + "\n" + renderPreset(catalog, agent.preset, host));
+    }) + "\n" + body);
   }
 
   const library = join(plugin, "library");

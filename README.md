@@ -20,7 +20,7 @@ It is built only on agy's documented extension points.
 
 ## Highlights
 
-- **A main agent per model.** Each agent replaces agy's default identity with the omp-superkit preset that superkit itself picks for that model: Gemini Argon, Claude Opus 5.5 or Claude Sonnet 5.5. The presets are generated with omp-superkit's own prompt builder, then tuned for agy.
+- **A main agent per model.** Each agent replaces agy's default identity with the preset omp-superkit renders for that model, built by superkit's own `renderPreset`. Gemini 4 Carbon, Hydrogen and Orchestrator also get model tuning drawn from Google's documentation of each model.
 - **SUPER mode.** `/super <task>` records an objective and keeps the agent working across stops. It ends only on `SUPER: done`, `blocked` or `waiting`.
 - **Superstack.** `superstack` routes a request through a catalog of 57 playbooks and principles. Most of them are adapted from pstack. The agent loads them on demand, so they stay out of the prompt.
 - **Eval code mode.** A local MCP server runs JavaScript with a read-only bridge. One call can search, read and process many files in parallel.
@@ -41,19 +41,27 @@ agy --agent superkit
 
 ### Pick the agent for your model
 
-| Model in agy | Agent | Preset |
-| --- | --- | --- |
-| Gemini 4 Neon, Carbon, Hydrogen, Orchestrator | `superkit` | Gemini Argon |
-| Claude Opus 5.5 | `superkit-opus` | Claude Opus 5.5 |
-| Claude Sonnet 5.5 | `superkit-sonnet` | Claude Sonnet 5.5 |
+| Model in agy | Agent | superkit preset | supergravity tuning |
+| --- | --- | --- | --- |
+| Gemini 4 Neon (agy's default) | `superkit` | Gemini Argon | none: superkit's Argon preset as is |
+| Gemini 4 Carbon | `superkit-carbon` | Gemini Argon | trace every path before deciding; try to break the change before calling it done |
+| Gemini 4 Hydrogen | `superkit-hydrogen` | Gemini Argon | act directly; stop and report when a check fails twice or a design choice is open |
+| Orchestrator (Neon, Carbon or Argon planner) | `superkit-orchestrator` | Gemini Argon | planner, executor and review contract with hand-back triggers |
+| Claude Opus 5.5 | `superkit-opus` | Claude Opus 5.5 | none |
+| Claude Sonnet 5.5 | `superkit-sonnet` | Claude Sonnet 5.5 | none |
 
 ```bash
-agy --agent superkit                                          # agy's default Gemini model
+agy --agent superkit                                         # Gemini 4 Neon
+agy --agent superkit-carbon --model gemini-4-carbon-high
+agy --agent superkit-hydrogen --model gemini-4-hydrogen-medium
+agy --agent superkit-orchestrator --model "Orchestrator (Neon)"
 agy --agent superkit-opus --model claude-opus-5-5-high
 agy --agent superkit-sonnet --model claude-sonnet-5-5-medium
 ```
 
-agy agents cannot pin a model, so pass `--model` yourself when you pick a Claude agent. `agy models` lists the exact IDs.
+agy agents cannot pin a model, so pass `--model` yourself for every agent except `superkit`. `agy models` lists the exact IDs.
+
+omp-superkit itself has one Gemini preset and picks presets per request, with no agent names. The tuning sections are supergravity's addition. They come from `source/models/` and only restate what Google documents for each model: the Antigravity [model guide](https://antigravity.google/docs/models) and the model announcements.
 
 ## Commands
 
@@ -112,7 +120,8 @@ flowchart TD
 
 | omp-superkit | supergravity |
 | --- | --- |
-| Model preset, chosen per request, replaces OMP's base role | One generated agent per model family in `agents/` (`mainAgent: true`) replaces agy's identity block. You choose the agent; agy still appends its guidelines, skills and rules |
+| `renderPreset` picks and adapts a model preset per request; it replaces OMP's base role | `sync` calls the same `renderPreset` once per agent with agy's tool set (OMP's `ask`, `todo` and `task` renamed to `ask_question`, `update_steps` and `invoke_subagent`). Each agent in `agents/` (`mainAgent: true`) replaces agy's identity block; agy still appends its guidelines, skills and rules |
+| Environment blocks added for every model (User-ordered TODOs, Automatic Moonshot) | `source/environment.md`, appended to every agent |
 | Host-specific prompt tuning | `source/host.md` narrows agy's "ask when unsure" rule and scopes access-control stops. It also restores the terminal rules that custom agents drop and maps OMP tool names to agy's |
 | Native goal and continuation | `hooks/superkit.ts`: `PreInvocation` records the objective per conversation; `Stop` continues unfinished turns |
 | Unadvertised bundled skills | `library/`, which Superstack reads on demand. Only `super`, `superstack` and `moonshot` are agy skills |
@@ -147,13 +156,15 @@ flowchart TD
 
 ```text
 plugin/                  the agy plugin
-├── agents/              superkit, superkit-opus, superkit-sonnet (generated)
+├── agents/              one main agent per model (generated)
 ├── hooks.json           PreInvocation + Stop
 ├── hooks/               core.ts (pure state logic), superkit.ts (hook entry)
 ├── mcp/                 eval.ts (MCP stdio server), kernel.ts (vm kernel, bridge, read policy)
 ├── skills/              super, superstack, moonshot
 └── library/             omp-superkit skills, read on demand (generated)
 source/host.md           agy-specific preset section
+source/environment.md    superkit's environment blocks for every model
+source/models/           Gemini model tuning (Carbon, Hydrogen, Orchestrator)
 scripts/                 sync.ts (generator), install.ts (link + allow rules)
 tests/                   bun tests for hooks, kernel and the MCP server
 ```

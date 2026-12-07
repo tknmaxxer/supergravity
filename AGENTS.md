@@ -1,6 +1,6 @@
 # supergravity
 
-Port of omp-superkit's SUPER/Superstack workflows, per-model presets (Gemini Argon, Claude Opus 5.5, Claude Sonnet 5.5) and Eval code mode to an Antigravity CLI (`agy`) plugin.
+Port of omp-superkit's SUPER/Superstack workflows, per-model presets (Gemini 4 Neon, Carbon, Hydrogen, Orchestrator; Claude Opus and Sonnet 5.5) and Eval code mode to an Antigravity CLI (`agy`) plugin.
 
 ## Commands
 
@@ -20,7 +20,8 @@ Defined as tasks in `mise.toml`; `mise tasks` lists them.
 
 ## Gotchas
 
-- `plugin/agents/` (one agent per entry in `AGENTS` in `scripts/sync.ts`) and `plugin/library/` are generated; edit `source/host.md`, the `AGENTS` list or upstream omp-superkit, then rerun sync. Presets come from superkit's `catalog.buildPreset`, the same entry point superkit uses at run time.
+- `plugin/agents/` (one agent per entry in `AGENTS` in `scripts/sync.ts`) and `plugin/library/` are generated; edit `source/` (host.md, environment.md, models/), the `AGENTS` list or upstream omp-superkit, then rerun sync. Presets come from superkit's `renderPreset` (src/request/presets.ts), the same function superkit runs per request; calling `catalog.buildPreset` directly skips its non-Claude adaptations.
+- `source/models/*.md` is supergravity's own Gemini tuning, not superkit's. Keep it limited to what Google documents for each model.
 - agy agents cannot pin a model: frontmatter `model` takes tiers only, and a model ID makes agy drop the agent. Users pass `--model`.
 - Use only documented agy extension points: plugin files, hooks, settings. No Antigravity language-server RPC, OAuth token reuse, or proxies (account-safety constraint).
 - agy facts that differ from its docs (observed in 1.5.25): `continuationActive` stays `false` across hook-forced continuations; a `PreToolUse` hook that returns `{}` denies the tool call; agents may not list `call_mcp_tool`, `list_resources`, `read_resource` or `swarm` in `tools`.
