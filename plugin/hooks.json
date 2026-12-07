@@ -1,0 +1,6 @@
+{
+  "superkit": {
+    "PreInvocation": [{ "type": "command", "command": "bun ./hooks/superkit.ts", "timeout": 10 }],
+    "Stop": [{ "type": "command", "command": "bun ./hooks/superkit.ts", "timeout": 10 }]
+  }
+}
