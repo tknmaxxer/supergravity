@@ -1,0 +1,24 @@
+# Runtimes and the project's commands. Agents and humans run every command
+# through `mise run <task>`; `mise tasks` lists them.
+# Each task fails until it is filled in, so an unset command is never mistaken
+# for a passing one. Delete tasks the project does not need.
+
+[tools]
+# python = "3.14"
+# node = "24"
+
+[tasks.install]
+description = "Install dependencies"
+run = 'echo "install task not set: edit mise.toml" >&2; exit 1'
+
+[tasks.dev]
+description = "Run the project locally"
+run = 'echo "dev task not set: edit mise.toml" >&2; exit 1'
+
+[tasks.test]
+description = "Run the test suite"
+run = 'echo "test task not set: edit mise.toml" >&2; exit 1'
+
+[tasks.lint]
+description = "Lint and type-check"
+run = 'echo "lint task not set: edit mise.toml" >&2; exit 1'
