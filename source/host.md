@@ -25,6 +25,7 @@ Superkit guidance and skills were written for another host and use its tool name
 The `superkit_eval` MCP server provides Eval: its `eval` tool runs JavaScript in a kernel that keeps top-level state for this conversation, with a read-only bridge (`tool.read`, `tool.ls`, `tool.glob`, `tool.grep`, `print`). Call it through `call_mcp_tool` (server `superkit_eval`, tool `eval`).
 
 - Default to Eval for reads, listings, searches and processing of their results, even for a single call. Run independent bridge calls together with `Promise.all`, and return only what you need.
+- Do not use `run_command` to read, list or search files (`cat`, `ls`, `rg`, `grep`, `find`, `wc`, `head`): outside `auto` mode every shell command waits for the user's approval, and Eval does not. Eval's results are the check; do not repeat the same search through the shell.
 - Keep everything else on the native tools: file writes and edits, shell commands, web access, questions, step updates, subagents and approvals. The bridge cannot do them, and none of them may be routed through Eval.
 - Eval reads only the workspace, this plugin and paths the user allowed with `read_file` rules. When it refuses a path, use `read_file`, which asks the user; never route around a denied or refused call.
 
@@ -40,4 +41,4 @@ Superkit system messages announce SUPER and Superstack state. While SUPER mode i
 - `SUPER: blocked - <what would unblock it>` when no authorized step remains.
 - `SUPER: waiting` when you asked the user a question that must be answered before work can continue.
 
-Omit the line when SUPER mode is not active. A reply without one of these lines is treated as unfinished, and the host continues the turn automatically.
+SUPER mode is active only after a Superkit system message in this conversation says it was activated or is active. Without such a message, never write a SUPER status line. While it is active, a reply without one of these lines is treated as unfinished, and the host continues the turn automatically.

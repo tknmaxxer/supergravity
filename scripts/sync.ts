@@ -26,12 +26,24 @@ const EXCLUDED: Record<string, true> = Object.fromEntries([
 // Skills exposed to agy as real skills (advertised and slash-invocable); the rest stay in the library.
 const EXPOSED = ["superstack", "moonshot"] as const;
 
-async function renderPreset(): Promise<string> {
-  // The superkit checkout is chosen at run time, so its module path cannot be a static import.
-  const { buildGeminiPrompt } = await import(join(superkit, "prompts/models/gemini.js"));
-  const preset: string = buildGeminiPrompt({ selectedTools: [...AGY_TOOLS], surface: "terminal", subagent: false });
-  const host = readFileSync(join(source, "host.md"), "utf8").trim();
-  return `${preset.trim()}\n\n${host}\n`;
+// One main agent per model family agy offers (`agy models`, 1.5.25), each with the omp-superkit preset
+// that superkit's own routing picks for that model. agy agents cannot pin a model (frontmatter `model`
+// accepts only tiers such as `inherit`), so the user pairs the agent with `--model`.
+export const AGENTS = [
+  { name: "superkit", preset: "gemini-4-argon", models: "Gemini models (Neon, Carbon, Hydrogen, Orchestrator)" },
+  { name: "superkit-opus", preset: "claude-opus-5-5", models: "Claude Opus 5.5" },
+  { name: "superkit-sonnet", preset: "claude-sonnet-5-5", models: "Claude Sonnet 5.5" },
+] as const;
+
+interface Catalog {
+  readonly buildPreset: (name: string, options: object) => { readonly prompt: string } | undefined;
+}
+
+function renderPreset(catalog: Catalog, name: string, host: string): string {
+  // Same entry point superkit uses at run time, so per-model shared-section settings apply.
+  const preset = catalog.buildPreset(name, { selectedTools: [...AGY_TOOLS], surface: "terminal", subagent: false });
+  if (!preset) throw new Error(`omp-superkit has no preset named ${name}`);
+  return `${preset.prompt.trim()}\n\n${host}\n`;
 }
 
 function frontmatter(fields: Record<string, string>): string {
@@ -39,18 +51,25 @@ function frontmatter(fields: Record<string, string>): string {
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(join(superkit, "prompts/models/gemini.js"))) throw new Error(`omp-superkit not found at ${superkit}`);
+  const catalogPath = join(superkit, "prompts/models/catalog.js");
+  if (!existsSync(catalogPath)) throw new Error(`omp-superkit not found at ${superkit}`);
   const version: string = JSON.parse(readFileSync(join(superkit, "package.json"), "utf8")).version;
+  // The superkit checkout is chosen at run time, so its module path cannot be a static import.
+  const catalog: Catalog = await import(catalogPath);
+  const host = readFileSync(join(source, "host.md"), "utf8").trim();
 
-  const agent = frontmatter({
-    name: "superkit",
-    description: JSON.stringify(`Main agent with the omp-superkit Gemini Argon preset (from omp-superkit ${version}) adapted to the Antigravity CLI.`),
-    mainAgent: "true",
-    subagent: "false",
-    tools: `[${AGY_TOOLS.join(", ")}]`,
-  }) + "\n" + await renderPreset();
-  mkdirSync(join(plugin, "agents"), { recursive: true });
-  writeFileSync(join(plugin, "agents/superkit.md"), agent);
+  const agents = join(plugin, "agents");
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(agents, { recursive: true });
+  for (const agent of AGENTS) {
+    writeFileSync(join(agents, `${agent.name}.md`), frontmatter({
+      name: agent.name,
+      description: JSON.stringify(`Main agent for ${agent.models}: omp-superkit ${version} preset ${agent.preset}, adapted to the Antigravity CLI.`),
+      mainAgent: "true",
+      subagent: "false",
+      tools: `[${AGY_TOOLS.join(", ")}]`,
+    }) + "\n" + renderPreset(catalog, agent.preset, host));
+  }
 
   const library = join(plugin, "library");
   rmSync(library, { recursive: true, force: true });
@@ -75,7 +94,7 @@ This is an entry point. The full procedure is the library copy of \`${name}\`: r
 `);
   }
   writeFileSync(join(plugin, "library/SOURCE.md"), `# Library source\n\nCopied by \`scripts/sync.ts\` from omp-superkit ${version}. Do not edit by hand; edit upstream or the sync script.\n\nSkills: ${copied.join(", ")}\n`);
-  console.log(JSON.stringify({ superkit, version, library: copied.length, exposed: EXPOSED }));
+  console.log(JSON.stringify({ superkit, version, agents: AGENTS.map(agent => agent.name), library: copied.length, exposed: EXPOSED }));
 }
 
 if (import.meta.main) await main();

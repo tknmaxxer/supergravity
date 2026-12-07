@@ -20,7 +20,7 @@ It is built only on agy's documented extension points.
 
 ## Highlights
 
-- **A different main agent.** `agy --agent superkit` runs the omp-superkit Gemini Argon preset in place of agy's default identity. The preset is generated from omp-superkit's own prompt builder, then tuned for agy.
+- **A main agent per model.** Each agent replaces agy's default identity with the omp-superkit preset that superkit itself picks for that model: Gemini Argon, Claude Opus 5.5 or Claude Sonnet 5.5. The presets are generated with omp-superkit's own prompt builder, then tuned for agy.
 - **SUPER mode.** `/super <task>` records an objective and keeps the agent working across stops. It ends only on `SUPER: done`, `blocked` or `waiting`.
 - **Superstack.** `superstack` routes a request through a catalog of 57 playbooks and principles. Most of them are adapted from pstack. The agent loads them on demand, so they stay out of the prompt.
 - **Eval code mode.** A local MCP server runs JavaScript with a read-only bridge. One call can search, read and process many files in parallel.
@@ -38,6 +38,22 @@ agy --agent superkit
 ```
 
 `install` links `plugin/` into `~/.gemini/config/plugins/superkit` and adds two allow rules. See [Safety and permissions](#safety-and-permissions) for what they grant. Run it again after moving the repository.
+
+### Pick the agent for your model
+
+| Model in agy | Agent | Preset |
+| --- | --- | --- |
+| Gemini 4 Neon, Carbon, Hydrogen, Orchestrator | `superkit` | Gemini Argon |
+| Claude Opus 5.5 | `superkit-opus` | Claude Opus 5.5 |
+| Claude Sonnet 5.5 | `superkit-sonnet` | Claude Sonnet 5.5 |
+
+```bash
+agy --agent superkit                                          # agy's default Gemini model
+agy --agent superkit-opus --model claude-opus-5-5-high
+agy --agent superkit-sonnet --model claude-sonnet-5-5-medium
+```
+
+agy agents cannot pin a model, so pass `--model` yourself when you pick a Claude agent. `agy models` lists the exact IDs.
 
 ## Commands
 
@@ -86,7 +102,7 @@ The bridge only reads. File writes, edits, shell commands, web access, questions
 ```mermaid
 flowchart TD
   U([You]) -->|prompt| PI[PreInvocation hook<br/>SUPER / Superstack state]
-  PI --> AG[superkit agent<br/>Argon preset + agy rules]
+  PI --> AG[superkit agent<br/>model preset + agy rules]
   AG -->|read · search · process| EV[superkit_eval MCP<br/>read-only JS kernel]
   AG -->|write · edit · shell| NT[agy native tools<br/>permission engine]
   AG --> ST[Stop hook]
@@ -96,7 +112,7 @@ flowchart TD
 
 | omp-superkit | supergravity |
 | --- | --- |
-| Model preset replaces OMP's base role | `agents/superkit.md` (`mainAgent: true`) replaces agy's identity block. agy still appends its guidelines, skills and rules |
+| Model preset, chosen per request, replaces OMP's base role | One generated agent per model family in `agents/` (`mainAgent: true`) replaces agy's identity block. You choose the agent; agy still appends its guidelines, skills and rules |
 | Host-specific prompt tuning | `source/host.md` narrows agy's "ask when unsure" rule and scopes access-control stops. It also restores the terminal rules that custom agents drop and maps OMP tool names to agy's |
 | Native goal and continuation | `hooks/superkit.ts`: `PreInvocation` records the objective per conversation; `Stop` continues unfinished turns |
 | Unadvertised bundled skills | `library/`, which Superstack reads on demand. Only `super`, `superstack` and `moonshot` are agy skills |
@@ -122,6 +138,7 @@ flowchart TD
 - `continuationActive` stays `false` across hook-forced continuations, so the plugin counts continuations itself.
 - A `PreToolUse` hook that returns `{}` denies the tool call, so this plugin registers none.
 - An agent definition may not list `call_mcp_tool`, `list_resources`, `read_resource` or `swarm`. agy attaches them by itself.
+- An agent's frontmatter `model` accepts only tiers such as `inherit` or `pro`. A model ID such as `claude-sonnet-5-5-low` makes agy drop the agent, and `pro` still ran the default Gemini model. That is why the model is passed with `--model`.
 - Plugin MCP servers start in the plugin directory and are named `<plugin>_<server>`. agy answers `roots/list` with the workspace and sends the conversation ID in `tools/call` metadata. It does not expand `$VARS` in `mcp_config.json`.
 
 </details>
@@ -130,7 +147,7 @@ flowchart TD
 
 ```text
 plugin/                  the agy plugin
-├── agents/superkit.md   main agent (generated)
+├── agents/              superkit, superkit-opus, superkit-sonnet (generated)
 ├── hooks.json           PreInvocation + Stop
 ├── hooks/               core.ts (pure state logic), superkit.ts (hook entry)
 ├── mcp/                 eval.ts (MCP stdio server), kernel.ts (vm kernel, bridge, read policy)
@@ -145,7 +162,7 @@ tests/                   bun tests for hooks, kernel and the MCP server
 
 ```bash
 mise run test   # bun test
-mise run sync   # regenerate agents/superkit.md and library/ from an omp-superkit checkout
+mise run sync   # regenerate agents/ and library/ from an omp-superkit checkout
 ```
 
 `sync` reads omp-superkit from `~/.omp/agent/extensions/omp-superkit` by default. To use another checkout, pass its path as the first argument or set `SUPERKIT_DIR`. Change `source/host.md` or upstream omp-superkit, never the generated files.
